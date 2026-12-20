@@ -140,6 +140,38 @@ return [F,E,{x,y,w:round(Math.max(...xs)-x),h:round(Math.max(...ys)-y)}]
 const stage=$('stage'),scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,50000)
 let renderer,root=new T.Group(),grid=new T.GridHelper(6000,240,0xc0c0ba,0xbfbfb9)
 try{renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setPixelRatio(Math.min(2,devicePixelRatio))}catch{}
+if(!renderer){
+ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')
+ renderer={domElement:canvas,setSize(w,h){if(canvas.width!==w)canvas.width=w;if(canvas.height!==h)canvas.height=h},
+ setClearColor(c){ctx.fillStyle='#'+c.toString(16).padStart(6,'0');ctx.fillRect(0,0,canvas.width,canvas.height)},
+ render(scene,cam){
+ scene.updateMatrixWorld(true);cam.updateMatrixWorld(true)
+ let w=canvas.width,h=canvas.height
+ function project(v){v.project(cam);return [(1+v.x)*w/2,(1-v.y)*h/2,v.z]}
+ ctx.strokeStyle='#99999927';ctx.lineWidth=.7;ctx.beginPath()
+ for(let i=-2000;i<=2000;i+=25) for(let axis of [true,false])for(let j of [-2000,2000]){
+ let point=project(new T.Vector3(axis?i:j,grid.position.y,axis?j:i));ctx[j<0?'moveTo':'lineTo'](point[0],point[1])}
+ ctx.stroke()
+ let polys=faces.map(f=>{
+ let mesh=f.mesh,m=mesh.matrixWorld,pt=(x,y,z=0)=>project(new T.Vector3(x,y,z).applyMatrix4(m)),points=f.points.map(p=>pt(...p))
+ if(mesh.geometry.userData.base){let v=mesh.geometry.attributes.position;points=[]
+ for(let k=0;k<49;k++)points.push(pt(v.getX(k*25),v.getY(k*25),v.getZ(k*25)))
+ for(let k=48;k>=0;k--)points.push(pt(v.getX(k*25+24),v.getY(k*25+24),v.getZ(k*25+24)))}
+ let normal=new T.Vector3(0,0,1).transformDirection(m),factor=.62+.38*Math.abs(normal.dot(light.position.clone().normalize()))
+ return {points,f,pt,color:'#'+new T.Color(s.color).multiplyScalar(factor).getHexString(),z:points.reduce((a,b)=>a+b[2],0)/points.length}
+ })
+ for(let {points,f,pt,color} of polys.sort((a,b)=>b.z-a.z)){
+ ctx.save();ctx.beginPath()
+ for(let poly of [points,...f.holes.map(q=>q.map(p=>pt(...p)))]){
+ poly.forEach(([x,y],j)=>ctx[j?'lineTo':'moveTo'](x,y));ctx.closePath()}
+ ctx.fillStyle=color;ctx.fill('evenodd');ctx.strokeStyle='#514a394d';ctx.lineWidth=1;ctx.stroke()
+ let tex=f.mesh.material.map?.image
+ if(tex){ctx.clip('evenodd');let {min,max}=f.mesh.geometry.boundingBox,[x,y]=pt(min.x,min.y),u=pt(max.x,min.y),v=pt(min.x,max.y)
+ ctx.transform((u[0]-x)/tex.width,(u[1]-y)/tex.width,(v[0]-x)/tex.height,(v[1]-y)/tex.height,x,y);ctx.drawImage(tex,0,0)}
+ ctx.restore()
+ }
+ }}
+}
 scene.add(root,new T.AmbientLight(0xffffff,.60),grid)
 grid.material.transparent=true;grid.material.opacity=.24
 let light=new T.DirectionalLight(0xfffaf2,.49);light.position.set(1,2,1);scene.add(light)
